@@ -12,8 +12,10 @@ package ke
 //
 //	pre_master_secret = VKO(client_ephemeral_private, server_cert_public, UKM)
 //
-// UKM (User Keying Material) = first 8 bytes of client_random per RFC 9189 §4.1.
-// Confirmed against Tarantool-EE 3.5.0 via TestTarantoolEE_Ping_GOST_Pure.
+// UKM (User Keying Material) = first 8 bytes of HASH(client_random |
+// server_random) per RFC 9189 §4.2.4.2; the caller derives it. A server built
+// on gost-engine reads the UKM from the message and accepts any value, so only
+// a server that computes it itself notices a wrong one.
 //
 // ClientKeyExchange body format (RFC 9189 §4.1 and gost-engine's
 // pkey_GOST_ECcp_encrypt in tmp/engine/gost_ec_keyx.c): both VKO2001 and
@@ -97,7 +99,7 @@ type VKOGost2001Exchange struct {
 	prvRaw      []byte // client ephemeral private key.
 	ephemPubRaw []byte // client ephemeral public key (derived at construction).
 	pubRaw      []byte // server certificate public key.
-	ukm         []byte // UKM = first 8 bytes of client_random.
+	ukm         []byte // UKM: first 8 bytes of what the caller derived.
 }
 
 // NewVKOGost2001Exchange creates a VKOGost2001Exchange that generates a fresh
@@ -106,7 +108,7 @@ type VKOGost2001Exchange struct {
 // the server cert's SPKI AlgorithmIdentifier; it is reused to build the
 // ephemeral key's SPKI inside the GOST_KEY_TRANSPORT envelope. pubRaw is the
 // server's GOST R 34.10-2001 public key from the server certificate SPKI. ukm
-// is derived from client_random (first 8 bytes).
+// is derived from both hello randoms by the caller; its first 8 bytes are used.
 func NewVKOGost2001Exchange(curve *gost.Curve, spkiAlgo, pubRaw, ukm []byte) (*VKOGost2001Exchange, error) {
 	if curve == nil {
 		return nil, fmt.Errorf("%w", errVKO2001CurveRequired)
@@ -246,7 +248,7 @@ type VKOGost2012_256Exchange struct {
 	prvRaw      []byte // client ephemeral private key.
 	ephemPubRaw []byte // client ephemeral public key (derived at construction).
 	pubRaw      []byte // server certificate public key.
-	ukm         []byte // UKM = first 8 bytes of client_random.
+	ukm         []byte // UKM: first 8 bytes of what the caller derived.
 }
 
 // NewVKOGost2012_256Exchange creates a VKOGost2012_256Exchange with a fresh
@@ -255,7 +257,7 @@ type VKOGost2012_256Exchange struct {
 // cert's SPKI AlgorithmIdentifier (x509gost.Certificate.SPKIAlgorithmDER);
 // it is reused to build the ephemeral key's SPKI inside the GOST_KEY_TRANSPORT
 // envelope. pubRaw is the server's public key bytes. ukm is derived from
-// client_random (first 8 bytes).
+// both hello randoms by the caller; its first 8 bytes are used.
 func NewVKOGost2012_256Exchange(curve *gost.Curve, spkiAlgo, pubRaw, ukm []byte) (*VKOGost2012_256Exchange, error) {
 	if curve == nil {
 		return nil, fmt.Errorf("%w", errVKO2012CurveRequired)

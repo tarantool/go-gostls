@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Fixed
 
+- The GOST key transport (suites `0x0081`, `0xFF85`, `0xC102`) took its UKM
+  from the first eight bytes of `client_random`. RFC 9189 §4.2.4.2 and OpenSSL
+  derive it from both hello randoms: the first eight bytes of the suite hash
+  over `client_random | server_random`. A server that reads the UKM from
+  ClientKeyExchange, as OpenSSL with gost-engine does, accepted either value;
+  one that computes it itself failed the handshake.
+
 ## [v0.1.1] - 2026-10-30
 
 Two handshake failures that hid the server's reason now report it: an alert

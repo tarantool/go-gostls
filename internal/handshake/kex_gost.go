@@ -15,7 +15,7 @@ import (
 // parseAndVerifyLeaf when the server certificate carries a GOST public key),
 // resolves the curve from the cert's CurveOID, reads PubKeyRaw, and dispatches
 // on c.suite.KX to the appropriate VKO constructor. UKM is derived as
-// clientRandom[:8] per RFC 9189 §4.1.
+// gostKeyTransportUKM describes.
 func buildGOSTExchange(c *ClientState) (ke.Exchange, error) {
 	gostCert, ok := c.gostLeaf.(*x509gost.Certificate)
 	if !ok || gostCert == nil {
@@ -28,7 +28,7 @@ func buildGOSTExchange(c *ClientState) (ke.Exchange, error) {
 	}
 
 	pubRaw := gostCert.PubKeyRaw
-	ukm := c.clientRandom[:8]
+	ukm := gostKeyTransportUKM(c)
 
 	switch c.suite.KX {
 	case suites.KexGOST2001:
@@ -43,6 +43,26 @@ func buildGOSTExchange(c *ClientState) (ke.Exchange, error) {
 	default:
 		return nil, fmt.Errorf("%w %d", errGOSTUnexpectedKXKind, c.suite.KX)
 	}
+}
+
+// gostKeyTransportUKM returns the UKM of the VKO key transport: the first eight
+// bytes of HASH(client_random | server_random), HASH being the suite's hash.
+// RFC 9189 §4.2.4.2 defines it so for the 2012 suites, and OpenSSL's
+// tls_construct_cke_gost applies the same rule to the 2001 suite with
+// GOST R 34.11-94.
+//
+// The value is not the client's to choose. A server may read it from the
+// ClientKeyExchange, as gost-engine does, but one that computes it itself
+// unwraps the premaster with a different key when the two disagree, and the
+// handshake fails.
+func gostKeyTransportUKM(c *ClientState) []byte {
+	const ukmLen = 8
+
+	h := c.suite.PRF.Hash()
+	h.Write(c.clientRandom[:])
+	h.Write(c.serverRandom[:])
+
+	return h.Sum(nil)[:ukmLen]
 }
 
 // buildGOST2018Exchange constructs a ke.Exchange for GOST 2018 key transport

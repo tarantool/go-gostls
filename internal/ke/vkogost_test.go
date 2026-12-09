@@ -20,8 +20,8 @@ import (
 // round-trip logic, independent of curve selection and of the GOST_KEY_TRANSPORT
 // envelope used by the production ClientKeyExchange.
 //
-// UKM = first 8 bytes of client_random per RFC 9189 §4.1. Confirmed
-// against Tarantool-EE 3.5.0 via TestTarantoolEE_Ping_GOST_Pure.
+// The UKM here is the vector's own. In a handshake it is derived from both
+// hello randoms; see the comment at the top of vkogost.go.
 func TestGOST_VKO2001_Exchange_RoundTrip(t *testing.T) {
 	t.Parallel()
 

@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	gost "github.com/tarantool/go-gostcrypto"
 	"github.com/tarantool/go-gostcrypto/x509gost"
 	"github.com/tarantool/go-gostls/internal/record"
 	"github.com/tarantool/go-gostls/internal/suites"
@@ -68,7 +69,7 @@ func loadDER(t *testing.T, name string) []byte {
 // newGOSTClientState builds a minimal ClientState suitable for GOST KEX tests.
 // It uses a /dev/null record layer (writes discarded, reads EOF), sets the
 // supplied suite and gostLeaf, and pre-populates clientRandom/serverRandom
-// with non-zero bytes (VKO requires a non-zero UKM = clientRandom[:8]).
+// with distinct bytes (both feed the key transport UKM).
 func newGOSTClientState(suite *suites.Suite, gostLeaf any) *ClientState {
 	rw := &readWriteBuffer{r: new(bytes.Buffer), w: new(bytes.Buffer)}
 	layer := record.NewLayer(rw)
@@ -80,7 +81,7 @@ func newGOSTClientState(suite *suites.Suite, gostLeaf any) *ClientState {
 		gostLeaf:   gostLeaf,
 	}
 
-	// UKM = clientRandom[:8]; VKO rejects an all-zero UKM.
+	// Both randoms feed the UKM, so the two are filled with different bytes.
 	for i := range c.clientRandom {
 		c.clientRandom[i] = byte(i + 1)
 		c.serverRandom[i] = byte(i + 33)
@@ -154,6 +155,66 @@ func TestBuildGOSTExchange_GOST2001_HappyPath(t *testing.T) {
 	if len(preMaster) == 0 {
 		t.Error("ClientKeyExchange(GOST2001): preMaster is empty")
 	}
+}
+
+// keyTransportUKM returns the UKM a GOST key transport ClientKeyExchange
+// carries: the 8-byte OCTET STRING that closes the structure.
+func keyTransportUKM(t *testing.T, cke []byte) []byte {
+	t.Helper()
+
+	const ukmLen = 8
+
+	testutil.MinLen(t, cke, ukmLen+2, "ClientKeyExchange")
+
+	tail := cke[len(cke)-ukmLen-2:]
+	testutil.EqualBytes(t, tail[:2], []byte{0x04, ukmLen}, "UKM OCTET STRING header")
+
+	return tail[2:]
+}
+
+// TestBuildGOSTExchange_GOST2012_256_UKMFromRFC9189 pins the UKM to the
+// handshake example of RFC 9189, Appendix A.2.2: with the example's hello
+// randoms, ClientKeyExchange must carry the example's UKM, the first 8 bytes
+// of Streebog-256(r_c | r_s). gost-engine cannot catch a wrong value here,
+// because its server reads the UKM from the message; a server that computes
+// it does, by failing the handshake.
+func TestBuildGOSTExchange_GOST2012_256_UKMFromRFC9189(t *testing.T) {
+	t.Parallel()
+
+	c := newGOSTClientState(
+		mustLookupSuite(t, "GOST2012-GOST8912-GOST8912"), loadGOSTCert(t, "gost256_selfsigned.crt"),
+	)
+	copy(c.clientRandom[:], testutil.MustHex(t, "6a523d6880dcc2dc75ccc43cfd04b616f5c3757b8077b76a9b504949fd3bfdb8"))
+	copy(c.serverRandom[:], testutil.MustHex(t, "fe92c9516d0e1a67a04c33cd7f2c90b15e76dcc30815c19f92a6d100915af2db"))
+
+	exchange, err := buildGOSTExchange(c)
+	testutil.NoErr(t, err, "buildGOSTExchange")
+
+	cke, _, err := exchange.ClientKeyExchange(nil)
+	testutil.NoErr(t, err, "ClientKeyExchange")
+
+	testutil.EqualBytes(t, keyTransportUKM(t, cke), testutil.MustHex(t, "fbf39d10e800af70"), "UKM")
+}
+
+// TestBuildGOSTExchange_GOST2001_UKMUsesSuiteHash checks the 2001 suite, which
+// RFC 9189 does not cover: OpenSSL hashes the randoms with GOST R 34.11-94
+// there, the suite's own hash, and so must the client.
+func TestBuildGOSTExchange_GOST2001_UKMUsesSuiteHash(t *testing.T) {
+	t.Parallel()
+
+	c := newGOSTClientState(mustLookupSuite(t, "GOST2001-GOST89-GOST89"), loadGOSTCert(t, "server_gost2001.crt"))
+
+	exchange, err := buildGOSTExchange(c)
+	testutil.NoErr(t, err, "buildGOSTExchange")
+
+	cke, _, err := exchange.ClientKeyExchange(nil)
+	testutil.NoErr(t, err, "ClientKeyExchange")
+
+	h := gost.NewGOSTR341194CryptoProHash()
+	h.Write(c.clientRandom[:])
+	h.Write(c.serverRandom[:])
+
+	testutil.EqualBytes(t, keyTransportUKM(t, cke), h.Sum(nil)[:8], "UKM")
 }
 
 // TestBuildGOSTExchange_NonGOSTLeaf exercises the gostLeaf type-assertion error:
