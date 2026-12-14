@@ -52,6 +52,11 @@ type ConnectionState struct {
 	// legal and do occur in mixed PKIs, so they do not fail the handshake;
 	// they simply have no GOST view. PeerCertificates is never sparse.
 	GOSTPeerCertificates []*x509gost.Certificate
+
+	// ClientCertificateSent reports whether the client sent a non-empty
+	// Certificate message during the completed handshake. It is false if
+	// the server did not request a certificate or the client sent an empty list.
+	ClientCertificateSent bool
 }
 
 // ConnectionState returns the state of the connection. Before the handshake
@@ -74,11 +79,12 @@ func (c *Conn) ConnectionState() ConnectionState {
 // doHandshake, before Handshake reports success.
 func (c *Conn) publishConnectionState(res handshake.Result, serverName string) {
 	state := ConnectionState{
-		Version:           VersionTLS12,
-		HandshakeComplete: res.Complete,
-		CipherSuite:       res.SuiteID,
-		ServerName:        serverName,
-		PeerCertificates:  res.PeerCertificates,
+		Version:               VersionTLS12,
+		HandshakeComplete:     res.Complete,
+		CipherSuite:           res.SuiteID,
+		ServerName:            serverName,
+		PeerCertificates:      res.PeerCertificates,
+		ClientCertificateSent: res.ClientCertificateSent,
 	}
 
 	// GOSTPeerCertificates is typed as any on the handshake side so that the

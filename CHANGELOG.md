@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Added
 
+- `ConnectionState.ClientCertificateSent` reports whether the client sent a
+  certificate, so callers can enforce mutual TLS after the handshake.
+
 ### Changed
 
 ### Fixed
