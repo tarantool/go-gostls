@@ -1,6 +1,7 @@
 package gostls_test
 
 import (
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
@@ -152,6 +153,44 @@ func TestConnectionState_AfterFailedHandshake(t *testing.T) {
 
 	if state.PeerCertificates != nil {
 		t.Errorf("PeerCertificates = %v after a failed handshake, want nil", state.PeerCertificates)
+	}
+}
+
+func TestConnectionState_ClientCertificateSent(t *testing.T) {
+	t.Parallel()
+	initTestFixtures(t)
+
+	clientKey, clientDER := newTestClientECDSACert(t, elliptic.P256())
+	config := &gostls.Config{
+		RootCAs:      rootCAsForTest(t),
+		ServerName:   "test.example.com",
+		Certificates: []gostls.Certificate{{Certificate: [][]byte{clientDER}, PrivateKey: clientKey}},
+	}
+
+	for _, tc := range []struct {
+		name       string
+		clientAuth tls.ClientAuthType
+		want       bool
+	}{
+		{"required", tls.RequireAnyClientCert, true},
+		{"not requested", tls.NoClientCert, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ln := startTLSServerWithConfig(t, func(cfg *tls.Config) {
+				cfg.ClientAuth = tc.clientAuth
+			})
+
+			defer func() { _ = ln.Close() }()
+
+			conn, err := gostls.Dial("tcp", ln.Addr().String(), config)
+			testutil.NoErr(t, err, "Dial")
+
+			defer func() { _ = conn.Close() }()
+
+			testutil.Equal(t, conn.ConnectionState().ClientCertificateSent, tc.want, "ClientCertificateSent")
+		})
 	}
 }
 

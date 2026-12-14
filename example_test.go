@@ -95,11 +95,13 @@ func ExampleConn_ConnectionState() {
 	fmt.Println("server name:", state.ServerName)
 	fmt.Println("TLS 1.2:", state.Version == gostls.VersionTLS12)
 	fmt.Printf("cipher suite: 0x%04X\n", state.CipherSuite)
+	fmt.Println("client certificate sent:", state.ClientCertificateSent)
 
 	// Output:
 	// server name: test.example.com
 	// TLS 1.2: true
 	// cipher suite: 0xC02F
+	// client certificate sent: false
 }
 
 // ExampleConfig_cipherSuites shows how to request a specific cipher suite —

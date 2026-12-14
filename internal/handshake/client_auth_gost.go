@@ -20,6 +20,7 @@ package handshake
 //     it in tls_process_cert_verify for every GOST key type.
 
 import (
+	"crypto"
 	"fmt"
 	"slices"
 	"strings"
@@ -69,9 +70,9 @@ const (
 // gostKeyBits returns the size of a GOST R 34.10-2012 key, 256 or 512. It
 // returns 0 for a GOST R 34.10-2001 key, which no CertificateVerify algorithm
 // here signs with.
-func gostKeyBits(key *x509gost.PrivateKey) int {
+func gostKeyBits(key crypto.Signer) int {
 	pub, ok := key.Public().(*x509gost.PublicKey)
-	if !ok {
+	if !ok || pub == nil {
 		return 0
 	}
 
@@ -101,7 +102,7 @@ func gostSigAlgKeyBits(alg SigAndHash) int {
 }
 
 // gostKeyFits reports whether key can sign CertificateVerify under alg.
-func gostKeyFits(key *x509gost.PrivateKey, alg SigAndHash) bool {
+func gostKeyFits(key crypto.Signer, alg SigAndHash) bool {
 	bits := gostSigAlgKeyBits(alg)
 
 	return bits != 0 && bits == gostKeyBits(key)
@@ -109,7 +110,7 @@ func gostKeyFits(key *x509gost.PrivateKey, alg SigAndHash) bool {
 
 // signGOSTCertificateVerify signs the transcript with key using alg and
 // returns the signature in its wire form.
-func (c *ClientState) signGOSTCertificateVerify(key *x509gost.PrivateKey, alg SigAndHash) ([]byte, error) {
+func (c *ClientState) signGOSTCertificateVerify(key crypto.Signer, alg SigAndHash) ([]byte, error) {
 	if !gostKeyFits(key, alg) {
 		return nil, fmt.Errorf("%w: algorithm 0x%02x%02x, %d-bit key",
 			errGOSTSigAlgKeyMismatch, alg.Hash, alg.Sig, gostKeyBits(key))
@@ -128,7 +129,7 @@ func (c *ClientState) signGOSTCertificateVerify(key *x509gost.PrivateKey, alg Si
 	}
 
 	// Sign takes the digest as hash.Sum returned it and returns s || r.
-	sig, err := key.Sign(c.params.Rand, digest, nil)
+	sig, err := key.Sign(c.params.Rand, digest, crypto.Hash(0))
 	if err != nil {
 		return nil, fmt.Errorf("tls: CertificateVerify GOST sign: %w", err)
 	}
@@ -138,9 +139,10 @@ func (c *ClientState) signGOSTCertificateVerify(key *x509gost.PrivateKey, alg Si
 	}
 
 	// s || r, big-endian halves, becomes LE(r) || LE(s) on the wire.
-	slices.Reverse(sig)
+	wire := slices.Clone(sig)
+	slices.Reverse(wire)
 
-	return sig, nil
+	return wire, nil
 }
 
 // formatSigAlgs renders signature algorithms as their 16-bit code points, for

@@ -14,8 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tarantool/go-gostcrypto/x509gost"
-
 	"github.com/tarantool/go-gostls/internal/ke"
 	"github.com/tarantool/go-gostls/internal/record"
 	"github.com/tarantool/go-gostls/internal/suites"
@@ -31,7 +29,7 @@ type ClientCertificate struct {
 	RawChain [][]byte
 	// PrivateKey is the private key corresponding to the leaf certificate's
 	// public key. Must be *rsa.PrivateKey, *ecdsa.PrivateKey or a GOST
-	// R 34.10-2012 *x509gost.PrivateKey.
+	// R 34.10-2012 crypto.Signer.
 	PrivateKey crypto.PrivateKey
 }
 
@@ -1078,7 +1076,7 @@ func hashForSigAlg(hashByte uint8) (crypto.Hash, error) {
 //   - *ecdsa.PrivateKey with P-256 → {hash 0x04, sig 0x03} (sha256+ecdsa)
 //   - *ecdsa.PrivateKey with P-384 → {hash 0x05, sig 0x03} (sha384+ecdsa)
 //   - *ecdsa.PrivateKey with P-521 → {hash 0x06, sig 0x03} (sha512+ecdsa)
-//   - *x509gost.PrivateKey, GOST R 34.10-2012: 256-bit → 0x0840 or 0xeeee;
+//   - crypto.Signer with a GOST R 34.10-2012 public key: 256-bit → 0x0840 or 0xeeee;
 //     512-bit → 0x0841 or 0xefef
 //
 // Returns (alg, true) on match; (zero, false) when no match is possible.
@@ -1110,7 +1108,7 @@ func (c *ClientState) selectClientSigAlg() (SigAndHash, bool) {
 			}
 
 			return false
-		case *x509gost.PrivateKey:
+		case crypto.Signer:
 			return gostKeyFits(k, alg)
 		default:
 			return false
@@ -1203,7 +1201,7 @@ func describeClientKey(key crypto.PrivateKey) string {
 		}
 
 		return "ECDSA " + k.Params().Name
-	case *x509gost.PrivateKey:
+	case crypto.Signer:
 		bits := gostKeyBits(k)
 		if bits == 0 {
 			return "GOST R 34.10-2001"
@@ -1229,7 +1227,7 @@ func (c *ClientState) sendCertificateVerify(alg SigAndHash) error {
 		err error
 	)
 
-	if gostKey, ok := key.(*x509gost.PrivateKey); ok {
+	if gostKey, ok := key.(crypto.Signer); ok && gostSigAlgKeyBits(alg) != 0 {
 		sig, err = c.signGOSTCertificateVerify(gostKey, alg)
 	} else {
 		sig, err = c.signCertificateVerify(key, alg)

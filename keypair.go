@@ -286,7 +286,7 @@ func isGOSTPKCS8(der []byte) bool {
 }
 
 // gostPublicKey returns the public key of a GOST private key.
-func gostPublicKey(key *x509gost.PrivateKey) *x509gost.PublicKey {
+func gostPublicKey(key crypto.Signer) *x509gost.PublicKey {
 	pub, _ := key.Public().(*x509gost.PublicKey)
 
 	return pub

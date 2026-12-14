@@ -22,6 +22,9 @@ type Result struct {
 	// typed as any for the same reason ClientParams.GOSTRoots is: this package
 	// does not put x509gost in its exported signatures.
 	GOSTPeerCertificates any
+
+	// ClientCertificateSent reports whether the client sent a non-empty Certificate message.
+	ClientCertificateSent bool
 }
 
 // Result returns the negotiated parameters. It is safe to call before the
@@ -29,9 +32,10 @@ type Result struct {
 // has been settled so far.
 func (c *ClientState) Result() Result {
 	res := Result{
-		Complete:             c.done,
-		PeerCertificates:     c.peerCertificates,
-		GOSTPeerCertificates: c.gostPeerCertificates,
+		Complete:              c.done,
+		PeerCertificates:      c.peerCertificates,
+		GOSTPeerCertificates:  c.gostPeerCertificates,
+		ClientCertificateSent: c.clientCertSent,
 	}
 
 	if c.suite != nil {

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Added
 
+- GOST TLS client authentication accepts a `crypto.Signer` that exposes a
+  GOST R 34.10-2012 public key, allowing the private key to stay in an
+  external key store.
+- `ConnectionState.ClientCertificateSent` reports whether the client sent a
+  certificate, so callers can enforce mutual TLS after the handshake.
+
 ### Changed
 
 ### Fixed
