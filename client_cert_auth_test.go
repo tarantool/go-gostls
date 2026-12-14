@@ -126,6 +126,18 @@ func loadGOSTClientCertificate(t *testing.T, name string) gostls.Certificate {
 	return gostls.Certificate{Certificate: [][]byte{readPEM(name + ".crt")}, PrivateKey: key}
 }
 
+// signerOnly hides the concrete private key, as an external key store would.
+func signerOnly(t *testing.T, cert gostls.Certificate) gostls.Certificate {
+	t.Helper()
+
+	signer, ok := cert.PrivateKey.(crypto.Signer)
+	testutil.Ok(t, ok, "fixture key implements crypto.Signer")
+
+	cert.PrivateKey = struct{ crypto.Signer }{signer}
+
+	return cert
+}
+
 // clientAuthServerResult holds the outcome of the scripted server side.
 type clientAuthServerResult struct {
 	certVerifySeen bool
@@ -599,7 +611,7 @@ func TestClient_Handshake_WithCertAuth_GOSTKey(t *testing.T) {
 			config := &gostls.Config{
 				ServerName:   "test.example.com",
 				RootCAs:      rootCAsForTest(t),
-				Certificates: []gostls.Certificate{loadGOSTClientCertificate(t, tc.name)},
+				Certificates: []gostls.Certificate{signerOnly(t, loadGOSTClientCertificate(t, tc.name))},
 			}
 
 			// Act.
@@ -915,6 +927,14 @@ func TestClient_Config_ClientCerts_GOSTKeyRejected(t *testing.T) {
 		cert gostls.Certificate
 		want string
 	}{
+		{
+			"ExternalKeyOfAnotherCert",
+			gostls.Certificate{
+				Certificate: key256.Certificate,
+				PrivateKey:  signerOnly(t, loadGOSTClientCertificate(t, "client256b")).PrivateKey,
+			},
+			"GOST private key does not match the leaf certificate's public key",
+		},
 		{
 			"KeyOfAnotherCert",
 			gostls.Certificate{Certificate: key256.Certificate, PrivateKey: key512.PrivateKey},
