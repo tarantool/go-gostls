@@ -194,6 +194,48 @@ func TestConnectionState_ClientCertificateSent(t *testing.T) {
 	}
 }
 
+func TestConnectionState_RejectedClientCertificate(t *testing.T) {
+	t.Parallel()
+
+	key, der := newTestClientECDSACert(t, elliptic.P256())
+	received := make(chan int, 1)
+	errRejected := errors.New("reject client certificate")
+	ln := startTLSServerWithConfig(t, func(cfg *tls.Config) {
+		cfg.ClientAuth = tls.RequireAnyClientCert
+		cfg.VerifyConnection = func(state tls.ConnectionState) error {
+			received <- len(state.PeerCertificates)
+			return errRejected
+		}
+	})
+
+	defer func() { _ = ln.Close() }()
+
+	raw, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", ln.Addr().String())
+	testutil.NoErr(t, err, "dial")
+
+	defer func() { _ = raw.Close() }()
+
+	conn := gostls.NewConn(withDeadline(raw), &gostls.Config{
+		RootCAs:      rootCAsForTest(t),
+		ServerName:   "test.example.com",
+		Certificates: []gostls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}},
+	})
+
+	err = conn.Handshake()
+	testutil.ErrContains(t, err, "remote error", "server rejected certificate")
+
+	select {
+	case n := <-received:
+		testutil.Equal(t, n, 1, "certificates received by server")
+	default:
+		t.Fatal("server never received the client certificate")
+	}
+
+	state := conn.ConnectionState()
+	testutil.NotOk(t, state.HandshakeComplete, "failed handshake")
+	testutil.NotOk(t, state.ClientCertificateSent, "failed handshake must not publish state")
+}
+
 func TestConnectionState_SNI(t *testing.T) {
 	t.Parallel()
 

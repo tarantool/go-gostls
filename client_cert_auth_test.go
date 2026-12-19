@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
@@ -19,13 +20,16 @@ import (
 	"encoding/asn1"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"math/big"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
+	gost "github.com/tarantool/go-gostcrypto"
 	"github.com/tarantool/go-gostcrypto/x509gost"
 
 	"github.com/tarantool/go-gostls"
@@ -136,6 +140,34 @@ func signerOnly(t *testing.T, cert gostls.Certificate) gostls.Certificate {
 	cert.PrivateKey = struct{ crypto.Signer }{signer}
 
 	return cert
+}
+
+type recordingSigner struct {
+	crypto.Signer
+
+	publicCalls       int
+	opts              crypto.SignerOpts
+	digest, signature []byte
+}
+
+func (s *recordingSigner) Public() crypto.PublicKey {
+	s.publicCalls++
+
+	return s.Signer.Public()
+}
+
+func (s *recordingSigner) Sign(r io.Reader, digest []byte, opts crypto.SignerOpts) ([]byte, error) {
+	s.opts = opts
+	s.digest = bytes.Clone(digest)
+
+	sig, err := s.Signer.Sign(r, digest, opts)
+	if err != nil {
+		return nil, fmt.Errorf("test signer: %w", err)
+	}
+
+	s.signature = sig
+
+	return sig, nil
 }
 
 // clientAuthServerResult holds the outcome of the scripted server side.
@@ -454,7 +486,7 @@ func TestClient_Handshake_WithCertAuth_NoCert(t *testing.T) {
 		t.Error("expected no CertificateVerify when no client cert configured")
 	}
 
-	t.Log("Empty client cert handshake succeeded")
+	testutil.NotOk(t, tlsConn.ConnectionState().ClientCertificateSent, "empty client Certificate")
 }
 
 // TestClient_Handshake_NoCertReq_CertConfigured tests that when the server does NOT
@@ -581,14 +613,16 @@ func TestClient_Handshake_WithCertAuth_GOSTKey(t *testing.T) {
 	initTestFixtures(t)
 
 	for _, tc := range []struct {
-		name    string
-		alg     [2]uint8
-		sigSize int
+		name     string
+		alg      [2]uint8
+		external bool
 	}{
-		{"client256a", [2]uint8{0x08, 0x40}, 64},
-		{"client512a", [2]uint8{0x08, 0x41}, 128},
+		{"client256a", [2]uint8{0x08, 0x40}, false},
+		{"client512a", [2]uint8{0x08, 0x41}, false},
+		{"client256a", [2]uint8{0x08, 0x40}, true},
+		{"client512a", [2]uint8{0x08, 0x41}, true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s/external=%t", tc.name, tc.external), func(t *testing.T) {
 			t.Parallel()
 
 			// Arrange.
@@ -608,10 +642,19 @@ func TestClient_Handshake_WithCertAuth_GOSTKey(t *testing.T) {
 					[][2]uint8{{0x04, 0x01}, {0x08, 0x40}, {0x08, 0x41}, {0xee, 0xee}, {0xef, 0xef}})
 			}()
 
+			cert := loadGOSTClientCertificate(t, tc.name)
+			key, ok := cert.PrivateKey.(crypto.Signer)
+			testutil.Ok(t, ok, "fixture signer")
+
+			signer := &recordingSigner{Signer: key}
+			if tc.external {
+				cert.PrivateKey = signer
+			}
+
 			config := &gostls.Config{
 				ServerName:   "test.example.com",
 				RootCAs:      rootCAsForTest(t),
-				Certificates: []gostls.Certificate{signerOnly(t, loadGOSTClientCertificate(t, tc.name))},
+				Certificates: []gostls.Certificate{cert},
 			}
 
 			// Act.
@@ -624,7 +667,28 @@ func TestClient_Handshake_WithCertAuth_GOSTKey(t *testing.T) {
 			testutil.NoErr(t, res.err, "server")
 			testutil.Ok(t, res.certVerifySeen, "CertificateVerify sent")
 			testutil.Equal(t, res.cvAlg, tc.alg, "CertificateVerify algorithm")
-			testutil.Len(t, res.cvSig, tc.sigSize, "CertificateVerify signature")
+
+			h := gost.NewStreebog256Hash()
+			if tc.alg[1] == 0x41 {
+				h = gost.NewStreebog512Hash()
+			}
+
+			h.Write(res.transcriptBeforeCVRaw)
+
+			digest := h.Sum(nil)
+
+			slices.Reverse(res.cvSig)
+
+			leaf, err := x509gost.ParseCertificate(cert.Certificate[0])
+			testutil.NoErr(t, err, "client leaf")
+			testutil.Ok(t, x509gost.VerifyDigest(leaf.GOSTPublicKey(), digest, res.cvSig), "CertificateVerify")
+
+			if tc.external {
+				testutil.Equal(t, signer.publicCalls, 1, "Public calls")
+				testutil.Equal[crypto.SignerOpts](t, signer.opts, crypto.Hash(0), "Sign options")
+				testutil.EqualBytes(t, signer.digest, digest, "Sign digest")
+				testutil.EqualBytes(t, signer.signature, res.cvSig, "signer buffer unchanged")
+			}
 		})
 	}
 }
@@ -958,7 +1022,8 @@ func TestClient_Config_ClientCerts_GOSTKeyRejected(t *testing.T) {
 			clientConn, serverConn := net.Pipe()
 
 			defer func() { _ = clientConn.Close() }()
-			defer func() { _ = serverConn.Close() }()
+
+			testutil.NoErr(t, serverConn.Close(), "close unused peer")
 
 			config := &gostls.Config{Certificates: []gostls.Certificate{tc.cert}, InsecureSkipVerify: true}
 
@@ -1025,42 +1090,44 @@ func TestDial_OnlyValidatesFirstClientCertificate(t *testing.T) {
 func TestClient_Config_ClientCerts_InvalidKeyType(t *testing.T) {
 	t.Parallel()
 
-	// Use an interface{} wrapping a string as a fake key — unsupported type.
-	type fakeKey struct{}
+	type wrapper struct{ crypto.Signer }
 
-	config := &gostls.Config{
-		Certificates: []gostls.Certificate{
-			{
-				// Non-empty but invalid DER; the key-type check rejects the
-				// entry before the chain is ever parsed.
-				Certificate: [][]byte{{0x01}},
-				PrivateKey:  fakeKey{},
-			},
-		},
-		InsecureSkipVerify: true,
+	_, edKey, err := ed25519.GenerateKey(rand.Reader)
+	testutil.NoErr(t, err, "Ed25519 key")
+
+	cert := loadGOSTClientCertificate(t, "client256a")
+
+	for _, tc := range []struct {
+		name string
+		key  crypto.PrivateKey
+	}{
+		{"NotSigner", struct{}{}},
+		{"Ed25519", edKey},
+		{"EmptyEd25519", ed25519.PrivateKey(nil)},
+		{"ShortEd25519", ed25519.PrivateKey{1}},
+		{"ShortEd25519Pointer", &ed25519.PrivateKey{1}},
+		{"WrappedRSA", wrapper{&rsa.PrivateKey{}}},
+		{"NilWrapper", (*wrapper)(nil)},
+		{"NilGOST", (*x509gost.PrivateKey)(nil)},
+		{"NilRSA", (*rsa.PrivateKey)(nil)},
+		{"NilECDSA", (*ecdsa.PrivateKey)(nil)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			client, peer := net.Pipe()
+
+			defer func() { _ = client.Close() }()
+
+			testutil.NoErr(t, peer.Close(), "close unused peer")
+
+			cfg := &gostls.Config{Certificates: []gostls.Certificate{{
+				Certificate: cert.Certificate, PrivateKey: tc.key,
+			}}}
+			err := gostls.NewConn(client, cfg).Handshake()
+			testutil.ErrContains(t, err, "PrivateKey has unsupported type", "handshake")
+		})
 	}
-
-	// Connect to a dummy server that will never be reached.
-	clientConn, serverConn := net.Pipe()
-
-	defer func() { _ = clientConn.Close() }()
-	defer func() { _ = serverConn.Close() }()
-
-	// Server just drains and closes.
-	go func() {
-		buf := make([]byte, 1024)
-
-		_, _ = serverConn.Read(buf)
-
-		_ = serverConn.Close()
-	}()
-
-	tlsConn := gostls.NewConn(clientConn, config)
-
-	err := tlsConn.Handshake()
-	testutil.WantErr(t, err, "handshake with an unsupported private-key type")
-
-	t.Logf("correctly rejected unsupported key type: %v", err)
 }
 
 // TestClient_Config_ClientCerts_EmptyChain tests that an empty Certificate

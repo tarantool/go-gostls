@@ -12,6 +12,7 @@ package handshake
 import (
 	"bufio"
 	"bytes"
+	"crypto"
 	"crypto/rand"
 	"encoding/asn1"
 	"encoding/hex"
@@ -19,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"hash"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -332,6 +334,25 @@ func TestSendCertificateVerify_GOSTKeySizeMismatch(t *testing.T) {
 
 	// Assert.
 	testutil.ErrIs(t, err, errGOSTSigAlgKeyMismatch, "sendCertificateVerify")
+}
+
+type shortSigner struct{ crypto.Signer }
+
+func (shortSigner) Sign(io.Reader, []byte, crypto.SignerOpts) ([]byte, error) {
+	return []byte{1}, nil
+}
+
+func TestSendCertificateVerify_GOSTShortSignature(t *testing.T) {
+	t.Parallel()
+
+	key := shortSigner{loadGOSTClientKey(t, "client256a")}
+	c := newMinimalClientState([]ClientCertificate{{PrivateKey: key}}, gostClientAuthAlgs)
+
+	c.layer, _ = makeRecordLayerWithCapture()
+	c.transcript = NewTranscript()
+
+	err := c.sendCertificateVerify(sigAlgGOST256)
+	testutil.ErrIs(t, err, errGOSTSignatureLength, "sendCertificateVerify")
 }
 
 // errReader fails every read.

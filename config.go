@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
@@ -12,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"slices"
 	"time"
 
@@ -98,6 +100,10 @@ type Certificate struct {
 	// A *x509gost.PrivateKey implements this contract. Sign receives the
 	// Streebog digest in hash.Hash.Sum order and crypto.Hash(0) as opts.
 	// It must return s || r, each half big-endian, as in a GOST X.509 signature.
+	// External signers are supported only for GOST. Public and Sign run
+	// synchronously: dial deadlines cannot interrupt them. Set timeouts on
+	// external key store operations. A signer shared by a Config and its
+	// clones must support concurrent calls from parallel handshakes.
 	PrivateKey crypto.PrivateKey
 
 	// Leaf is the parsed leaf certificate, i.e. Certificate[0]. It is optional,
@@ -425,6 +431,16 @@ func (c *Config) rootCAPool() (*x509.CertPool, error) {
 	return pool, nil
 }
 
+// validatedGOSTSigner keeps algorithm selection and signing tied to the
+// public key checked against the leaf, without further key store lookups.
+type validatedGOSTSigner struct {
+	crypto.Signer
+
+	pub *x509gost.PublicKey
+}
+
+func (s validatedGOSTSigner) Public() crypto.PublicKey { return s.pub }
+
 // clientCerts validates and converts the only entry the handshake offers.
 //
 // Validation rules (hard errors — fail loud at handshake start):
@@ -451,9 +467,14 @@ func (c *Config) clientCerts() ([]handshake.ClientCertificate, error) {
 
 	cert := c.Certificates[0]
 
+	signer, ok := cert.PrivateKey.(crypto.Signer)
+	if !ok || nilSigner(signer) {
+		return nil, unsupportedClientKey(cert.PrivateKey)
+	}
+
 	var gostPub *x509gost.PublicKey
 
-	switch key := cert.PrivateKey.(type) {
+	switch key := signer.(type) {
 	case *rsa.PrivateKey:
 		// OK.
 	case *ecdsa.PrivateKey:
@@ -462,13 +483,13 @@ func (c *Config) clientCerts() ([]handshake.ClientCertificate, error) {
 				"tls: Certificates[0].PrivateKey curve %s: %w", curveName(key.Curve), errCertUnsupportedCurve,
 			)
 		}
+	case ed25519.PrivateKey, *ed25519.PrivateKey:
+		// Ed25519 is unsupported and Public panics on a short key.
+		return nil, unsupportedClientKey(key)
 	default:
-		if signer, ok := key.(crypto.Signer); ok {
-			gostPub = gostPublicKey(signer)
-		}
-
+		gostPub = gostPublicKey(signer)
 		if gostPub == nil {
-			return nil, fmt.Errorf("tls: Certificates[0].PrivateKey type %T: %w", key, errCertUnsupportedKeyType)
+			return nil, unsupportedClientKey(key)
 		}
 	}
 
@@ -502,12 +523,25 @@ func (c *Config) clientCerts() ([]handshake.ClientCertificate, error) {
 		if err != nil {
 			return nil, fmt.Errorf("tls: Certificates[0]: %w", err)
 		}
+
+		signer = validatedGOSTSigner{Signer: signer, pub: gostPub}
 	}
 
 	return []handshake.ClientCertificate{{
 		RawChain:   cert.Certificate,
-		PrivateKey: cert.PrivateKey,
+		PrivateKey: signer,
 	}}, nil
+}
+
+func unsupportedClientKey(key crypto.PrivateKey) error {
+	return fmt.Errorf("tls: Certificates[0].PrivateKey type %T: %w", key, errCertUnsupportedKeyType)
+}
+
+// A typed nil pointer still satisfies crypto.Signer.
+func nilSigner(signer crypto.Signer) bool {
+	v := reflect.ValueOf(signer)
+
+	return v.Kind() == reflect.Pointer && v.IsNil()
 }
 
 // supportedClientCurve reports whether an ECDSA client key on curve can sign a

@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   GOST R 34.10-2012 public key, allowing the private key to stay in an
   external key store.
 - `ConnectionState.ClientCertificateSent` reports whether the client sent a
-  certificate, so callers can enforce mutual TLS after the handshake.
+  non-empty Certificate message during a successful handshake. This does
+  not indicate whether the server verified the client certificate chain.
 
 ### Changed
 

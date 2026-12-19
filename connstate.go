@@ -56,6 +56,7 @@ type ConnectionState struct {
 	// ClientCertificateSent reports whether the client sent a non-empty
 	// Certificate message during the completed handshake. It is false if
 	// the server did not request a certificate or the client sent an empty list.
+	// It does not report whether the server verified the client certificate.
 	ClientCertificateSent bool
 }
 

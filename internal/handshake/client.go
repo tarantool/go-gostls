@@ -291,20 +291,11 @@ func (c *ClientState) Handshake() error {
 	c.layer.BufferWrites()
 
 	// Step 7.5: if the server sent a CertificateRequest, emit client Certificate
-	// (possibly empty). selectClientSigAlg is called once here; sendClientCertificate
-	// uses the same result internally. If a non-empty cert was sent, record the
-	// chosen alg for Step 8.5.
+	// (possibly empty). Keep the selected algorithm for CertificateVerify.
 	if c.certReq != nil {
-		alg, _ := c.selectClientSigAlg()
-
-		sent, err := c.sendClientCertificate()
+		c.clientCertSent, err = c.sendClientCertificate()
 		if err != nil {
 			return err
-		}
-
-		if sent {
-			c.clientCertSent = true
-			c.clientSigAlg = alg
 		}
 	}
 
@@ -1156,7 +1147,7 @@ func (c *ClientState) sendClientCertificate() (sent bool, err error) {
 		// Empty Certificate — legal per RFC 5246 §7.4.6.
 		certMsg = &Certificate{}
 	} else {
-		_, algOK := c.selectClientSigAlg()
+		alg, algOK := c.selectClientSigAlg()
 		if !algOK {
 			var offered []SigAndHash
 			if c.certReq != nil {
@@ -1167,6 +1158,7 @@ func (c *ClientState) sendClientCertificate() (sent bool, err error) {
 				errNoClientSigAlg, describeClientKey(c.params.Certificates[0].PrivateKey), formatSigAlgs(offered)))
 		}
 
+		c.clientSigAlg = alg
 		certMsg = &Certificate{
 			RawCerts: c.params.Certificates[0].RawChain,
 		}
@@ -1202,15 +1194,12 @@ func describeClientKey(key crypto.PrivateKey) string {
 
 		return "ECDSA " + k.Params().Name
 	case crypto.Signer:
-		bits := gostKeyBits(k)
-		if bits == 0 {
-			return "GOST R 34.10-2001"
+		if bits := gostKeyBits(k); bits != 0 {
+			return fmt.Sprintf("GOST R 34.10-2012 %d-bit", bits)
 		}
-
-		return fmt.Sprintf("GOST R 34.10-2012 %d-bit", bits)
-	default:
-		return fmt.Sprintf("%T", key)
 	}
+
+	return fmt.Sprintf("%T", key)
 }
 
 // sendCertificateVerify signs the current transcript with the client's private

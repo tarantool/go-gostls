@@ -25,7 +25,8 @@ type Dialer struct {
 // DialContext returns.
 //
 // ctx controls the lifetime of the dial; it is not propagated to subsequent
-// Read/Write calls on the returned Conn.
+// Read/Write calls on the returned Conn. Cancellation interrupts network
+// I/O, not calls to an external signer (see Certificate.PrivateKey).
 //
 // gostls is the pure-Go TLS backend (CGO_ENABLED=0 compatible). The OpenSSL
 // backend lives in the separate go-tlsdialer module, which selects between
@@ -111,7 +112,7 @@ func Dial(network, addr string, config *Config) (*Conn, error) {
 //
 // The dialer's Timeout and Deadline bound the TCP connect and the TLS
 // handshake together, not just the connect. Use a Dialer with DialContext to
-// bound them by a context instead.
+// bound them by a context instead. External signers need their own timeouts.
 func DialWithDialer(dialer *net.Dialer, network, addr string, config *Config) (*Conn, error) {
 	d := &Dialer{NetDialer: dialer, Config: config}
 
