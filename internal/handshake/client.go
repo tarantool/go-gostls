@@ -163,6 +163,10 @@ type ClientParams struct {
 	// RFC 5246 §7.4.6). If the server offers no signature algorithm the first
 	// entry's key can sign with, the handshake fails.
 	Certificates []ClientCertificate
+
+	// RequireClientCertificate rejects a missing CertificateRequest. The
+	// caller validates that Certificates is non-empty when this is set.
+	RequireClientCertificate bool
 }
 
 // ClientState holds the mutable state for a client handshake.
@@ -253,6 +257,10 @@ func (c *ClientState) Handshake() error {
 	serverKeyExchParams, err := c.recvServerFlight(serverCert)
 	if err != nil {
 		return err
+	}
+
+	if c.params.RequireClientCertificate && c.certReq == nil {
+		return c.fatal(record.AlertHandshakeFailure, errClientCertNotRequested)
 	}
 
 	// Step 5: build the Exchange and compute pre-master secret.

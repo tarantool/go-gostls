@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - GOST TLS client authentication accepts a `crypto.Signer` that exposes a
   GOST R 34.10-2012 public key, allowing the private key to stay in an
   external key store.
+- Set `Config.RequireClientCertificate` to fail the handshake if the server
+  does not request a client certificate. The default is unchanged (#55).
 - `ConnectionState.ClientCertificateSent` reports whether the client sent a
   non-empty Certificate message during a successful handshake. This does
   not indicate whether the server verified the client certificate chain.

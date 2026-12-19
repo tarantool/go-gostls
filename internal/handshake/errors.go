@@ -134,6 +134,8 @@ var (
 	errUnexpectedCertReqType  = errors.New("tls: unexpected CertificateRequest type")
 )
 
+var errClientCertNotRequested = errors.New("tls: server did not request a client certificate")
+
 // errNoClientSigAlg is wrapped with the client key's type and the algorithms
 // the server offered: a client certificate is configured, but its key can sign
 // with none of the algorithms the server's CertificateRequest lists.

@@ -63,8 +63,7 @@ func (f *fieldFixture) value(t *testing.T, typ reflect.Type) reflect.Value {
 
 	switch typ.Kind() { //nolint:exhaustive // the default arm fails on every kind Config does not use
 	case reflect.Bool:
-		// A bool has exactly one non-zero value, so two bool fields can never be
-		// told apart here. Config has one; a second would need another tactic.
+		// TestConfig_Clone_IndependentFlags checks for swapped booleans.
 		val.SetBool(true)
 	case reflect.String:
 		val.SetString(fmt.Sprintf("non-zero-%d", f.next()))
@@ -269,6 +268,19 @@ func TestConfig_Clone_CopiesEveryField(t *testing.T) {
 		}
 
 		assertCopiedFrom(t, cloned.Field(i), filled.Field(i), "Config."+field.Name)
+	}
+}
+
+func TestConfig_Clone_IndependentFlags(t *testing.T) {
+	t.Parallel()
+
+	for _, cfg := range []*gostls.Config{
+		{RequireClientCertificate: true},
+		{InsecureSkipVerify: true},
+	} {
+		clone := cfg.Clone()
+		testutil.Equal(t, clone.RequireClientCertificate, cfg.RequireClientCertificate, "RequireClientCertificate")
+		testutil.Equal(t, clone.InsecureSkipVerify, cfg.InsecureSkipVerify, "InsecureSkipVerify")
 	}
 }
 

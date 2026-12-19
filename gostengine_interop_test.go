@@ -351,6 +351,7 @@ func TestGOSTEngineInterop_ClientAuth(t *testing.T) {
 				// Exercise an external signer at both key sizes alongside the native keys.
 				if name == "client256b" || name == "client512c" {
 					cfg.Certificates[0] = signerOnly(t, cfg.Certificates[0])
+					cfg.RequireClientCertificate = true
 				}
 
 				addr := startGOSTServer(ctx, t, openssl, conf, sc.opensslCipher, certPath, keyPath,
@@ -393,6 +394,9 @@ func TestGOSTEngineInterop_ClientAuth(t *testing.T) {
 
 			// Arrange.
 			cfg := config("client512a")
+
+			cfg.RequireClientCertificate = true
+
 			addr := startGOSTServer(ctx, t, openssl, conf, sc.opensslCipher, certPath, keyPath,
 				"-Verify", "1", "-verify_return_error", "-CAfile", clientCA,
 				"-client_sigalgs", "ECDSA+SHA256:RSA+SHA256")

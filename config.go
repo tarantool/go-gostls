@@ -56,6 +56,7 @@ var (
 	errCertGOSTKeyMismatch = errors.New(
 		"tls: Certificates: GOST private key does not match the leaf certificate's public key",
 	)
+	errClientCertificateRequired = errors.New("tls: Config.RequireClientCertificate requires a client certificate")
 	// errCertEmptyChain is wrapped with the cert index.
 	errCertEmptyChain = errors.New("tls: Certificates: Certificate chain is empty")
 	// errCertEmptyChainEntry is wrapped with the cert index and the chain index.
@@ -159,8 +160,8 @@ type Config struct {
 	// entry within it, and a GOST key that does not match its leaf
 	// certificate.
 	//
-	// The CertificateVerify is signed with the first algorithm the server's
-	// CertificateRequest offers for the key:
+	// CertificateVerify uses the first locally preferred algorithm that the
+	// server offers for the key:
 	//   - RSA: rsa_pkcs1_sha256 or rsa_pkcs1_sha384;
 	//   - ECDSA: ecdsa_secp256r1_sha256, ecdsa_secp384r1_sha384 or
 	//     ecdsa_secp521r1_sha512, the one that matches the key's curve;
@@ -175,6 +176,12 @@ type Config struct {
 	// never silently dropped: against a server that only requests a
 	// certificate, that would complete an anonymous handshake.
 	Certificates []Certificate
+
+	// RequireClientCertificate makes the handshake fail if the client cannot
+	// present a certificate. Certificates must be non-empty, and the server
+	// must request a certificate. The default allows a server to omit the
+	// request. This does not guarantee that the server verified the chain.
+	RequireClientCertificate bool
 
 	// ServerName identifies the server for certificate verification. Dial and
 	// Dialer use the host from the address if ServerName is empty. DNS names
@@ -261,20 +268,21 @@ func (c *Config) Clone() *Config {
 	// original — whereas an exhaustive literal leaves the field zero, which is
 	// what the field sweep in config_clone_test.go detects.
 	return &Config{
-		RootCAs:               c.RootCAs,
-		RootCAPEMs:            cloneByteSlices(c.RootCAPEMs),
-		GOSTRoots:             slices.Clone(c.GOSTRoots),
-		GOSTIntermediates:     slices.Clone(c.GOSTIntermediates),
-		Certificates:          cloneCertificates(c.Certificates),
-		ServerName:            c.ServerName,
-		CipherSuites:          slices.Clone(c.CipherSuites),
-		InsecureSkipVerify:    c.InsecureSkipVerify,
-		VerifyPeerCertificate: c.VerifyPeerCertificate,
-		Rand:                  c.Rand,
-		KeyLogWriter:          c.KeyLogWriter,
-		Time:                  c.Time,
-		MinVersion:            c.MinVersion,
-		MaxVersion:            c.MaxVersion,
+		RootCAs:                  c.RootCAs,
+		RootCAPEMs:               cloneByteSlices(c.RootCAPEMs),
+		GOSTRoots:                slices.Clone(c.GOSTRoots),
+		GOSTIntermediates:        slices.Clone(c.GOSTIntermediates),
+		Certificates:             cloneCertificates(c.Certificates),
+		RequireClientCertificate: c.RequireClientCertificate,
+		ServerName:               c.ServerName,
+		CipherSuites:             slices.Clone(c.CipherSuites),
+		InsecureSkipVerify:       c.InsecureSkipVerify,
+		VerifyPeerCertificate:    c.VerifyPeerCertificate,
+		Rand:                     c.Rand,
+		KeyLogWriter:             c.KeyLogWriter,
+		Time:                     c.Time,
+		MinVersion:               c.MinVersion,
+		MaxVersion:               c.MaxVersion,
 	}
 }
 
@@ -459,9 +467,13 @@ func (s validatedGOSTSigner) Public() crypto.PublicKey { return s.pub }
 //     the caller believes the leaf to be, the chain is what the peer will
 //     actually receive, and only the second one can be wrong on the wire.
 //
-// Returns (nil, nil) when Certificates is empty.
+// Returns (nil, nil) when Certificates is empty and presentation is optional.
 func (c *Config) clientCerts() ([]handshake.ClientCertificate, error) {
 	if len(c.Certificates) == 0 {
+		if c.RequireClientCertificate {
+			return nil, errClientCertificateRequired
+		}
+
 		return nil, nil
 	}
 

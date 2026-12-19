@@ -353,18 +353,19 @@ func (c *Conn) doHandshake() error {
 
 	sni := hostnameInSNI(serverName)
 	params := handshake.ClientParams{
-		Rand:                  c.config.rand(),
-		KeyLogWriter:          c.config.KeyLogWriter,
-		Time:                  c.config.Time,
-		ServerName:            serverName,
-		SNI:                   sni,
-		OfferedSuites:         offeredSuites,
-		RootCAs:               rootCAs,
-		GOSTRoots:             gostCertsParam(c.config.GOSTRoots),
-		GOSTIntermediates:     gostCertsParam(c.config.GOSTIntermediates),
-		InsecureSkipVerify:    c.config.InsecureSkipVerify,
-		VerifyPeerCertificate: c.config.VerifyPeerCertificate,
-		Certificates:          clientCerts,
+		Rand:                     c.config.rand(),
+		KeyLogWriter:             c.config.KeyLogWriter,
+		Time:                     c.config.Time,
+		ServerName:               serverName,
+		SNI:                      sni,
+		OfferedSuites:            offeredSuites,
+		RootCAs:                  rootCAs,
+		GOSTRoots:                gostCertsParam(c.config.GOSTRoots),
+		GOSTIntermediates:        gostCertsParam(c.config.GOSTIntermediates),
+		InsecureSkipVerify:       c.config.InsecureSkipVerify,
+		VerifyPeerCertificate:    c.config.VerifyPeerCertificate,
+		Certificates:             clientCerts,
+		RequireClientCertificate: c.config.RequireClientCertificate,
 	}
 
 	state := handshake.NewClientState(c.layer, params)

@@ -75,6 +75,11 @@
 //
 //	cfg.Certificates = []gostls.Certificate{cert}
 //
+// To require presentation even when the server would accept an anonymous
+// connection, set [Config.RequireClientCertificate]. Otherwise, inspect
+// [ConnectionState.ClientCertificateSent] after the handshake. Neither
+// reports whether the server verified the chain.
+//
 // # Password-protected keys
 //
 // [X509KeyPairWithPasswords] takes a key encrypted by OpenSSL or gost-engine —
