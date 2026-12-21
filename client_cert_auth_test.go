@@ -836,6 +836,7 @@ func TestClient_Handshake_WithCertAuth_NoUsableSigAlg(t *testing.T) {
 			testutil.ErrContains(t, err,
 				"the server's CertificateRequest offers no signature algorithm for the client key", "handshake")
 			testutil.ErrContains(t, err, tc.want, "handshake")
+			testutil.ErrNotIs(t, err, gostls.ErrClientCertNotRequested, "incompatible request")
 
 			// The scripted server reads on after the alert; closing ends its
 			// read.

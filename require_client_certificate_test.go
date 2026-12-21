@@ -29,6 +29,7 @@ func TestConfig_RequireClientCertificate_NoCertificate(t *testing.T) {
 
 	err := conn.Handshake()
 	testutil.ErrContains(t, err, "RequireClientCertificate requires a client certificate", "handshake")
+	testutil.ErrNotIs(t, err, gostls.ErrClientCertNotRequested, "missing credentials")
 	testutil.Len(t, raw.snapshot(), 0, "writes before configuration validation")
 }
 
@@ -54,6 +55,7 @@ func TestConfig_RequireClientCertificate_NoRequest(t *testing.T) {
 	})
 
 	err = conn.Handshake()
+	testutil.ErrIs(t, err, gostls.ErrClientCertNotRequested, "handshake")
 	testutil.ErrContains(t, err, "server did not request a client certificate", "handshake")
 
 	state := conn.ConnectionState()

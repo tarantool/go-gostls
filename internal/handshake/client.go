@@ -260,7 +260,7 @@ func (c *ClientState) Handshake() error {
 	}
 
 	if c.params.RequireClientCertificate && c.certReq == nil {
-		return c.fatal(record.AlertHandshakeFailure, errClientCertNotRequested)
+		return c.fatal(record.AlertHandshakeFailure, ErrClientCertNotRequested)
 	}
 
 	// Step 5: build the Exchange and compute pre-master secret.

@@ -22,6 +22,11 @@ import (
 	"github.com/tarantool/go-gostls/internal/handshake"
 )
 
+// ErrClientCertNotRequested is returned when [Config.RequireClientCertificate]
+// is set and the server does not request a client certificate. Use [errors.Is]
+// to distinguish this from a missing client key or an incompatible request.
+var ErrClientCertNotRequested = handshake.ErrClientCertNotRequested
+
 // Sentinel errors for static err113 compliance.
 var (
 	// errRootCAsMutuallyExclusive is returned when both RootCAs and RootCAPEMs are set.
@@ -178,9 +183,10 @@ type Config struct {
 	Certificates []Certificate
 
 	// RequireClientCertificate makes the handshake fail if the client cannot
-	// present a certificate. Certificates must be non-empty, and the server
-	// must request a certificate. The default allows a server to omit the
-	// request. This does not guarantee that the server verified the chain.
+	// present a certificate. Certificates must be non-empty. If the server
+	// omits the request, the handshake fails with [ErrClientCertNotRequested].
+	// The default allows the server to omit the request. Presentation does
+	// not guarantee that the server verified the chain.
 	RequireClientCertificate bool
 
 	// ServerName identifies the server for certificate verification. Dial and

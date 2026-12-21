@@ -123,8 +123,14 @@ func ExampleConfig_requireClientCertificate() {
 		Certificates:             []gostls.Certificate{cert},
 		RequireClientCertificate: true,
 	})
+	if errors.Is(err, gostls.ErrClientCertNotRequested) {
+		fmt.Println("server did not request a client certificate")
+
+		return
+	}
+
 	if err != nil {
-		fmt.Println(err)
+		fmt.Println("dial:", err)
 
 		return
 	}
@@ -133,7 +139,7 @@ func ExampleConfig_requireClientCertificate() {
 
 	fmt.Println(conn.ConnectionState().ClientCertificateSent)
 
-	// Output: tls: server did not request a client certificate
+	// Output: server did not request a client certificate
 }
 
 // ExampleConfig_cipherSuites shows how to request a specific cipher suite —
